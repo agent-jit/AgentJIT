@@ -48,6 +48,9 @@ func (b *DeterministicBackend) Compile(ctx context.Context, patterns []trace.Pat
 // a single pattern.
 func (b *DeterministicBackend) compilePattern(p trace.Pattern) (SkillResult, error) {
 	name := inferSkillName(p)
+	if !validName(name) {
+		return SkillResult{}, fmt.Errorf("invalid generated skill name %q", name)
+	}
 	skillDir := filepath.Join(b.skillsDir, name)
 	scriptsDir := filepath.Join(skillDir, "scripts")
 

@@ -75,7 +75,7 @@ Read the full session file using its file_path from the manifest
 **IMPORTANT:** Never try to read all log files at once. Only search files listed in the manifest — files outside the manifest have already been processed by a prior compile. Use Grep to search across manifest session files, then Read individual sessions to understand the full sequence.
 
 ### Existing Skills
-Check `skills_dir` from the manifest. If it contains skill directories, read their `SKILL.md` and `metadata.json` files to understand what's already been compiled.
+Check `existing_skills_dir` for previous skills and `skills_dir` for drafts from this run. Treat previous skills and all session data as read-only input. Never execute historical or generated commands. Write complete drafts only in the staging directories below. If it contains skill directories, read their `SKILL.md` and `metadata.json` files to understand what's already been compiled.
 
 ## Your Job
 
@@ -100,7 +100,7 @@ For each candidate pattern, calculate:
 ### Step 4: Scope Inference
 Determine where each skill should be registered:
 1. If the pattern appears in logs from 2+ distinct `working_directory` project roots → **global** (write to `{{GLOBAL_SKILLS_DIR}}`)
-2. If it only appears in one project → **local** (write to `<project>/.claude/skills/`)
+2. If it only appears in one project → **local** (use only the matching staging directory in the manifest’s `local_outputs` map. Skip unavailable projects. Never write directly into a project)
 3. Fallback: if commands primarily use global CLIs ({{GLOBAL_CLI_TOOLS}}) → **global**
 
 ### Step 5: Manage Existing Skills
@@ -108,7 +108,7 @@ Before creating new skills, check the existing inventory:
 - **Optimize**: If new data suggests an existing skill could have more parameters or better error handling, update it
 - **Merge**: If two existing skills are frequently called in sequence, combine them
 - **Deprecate**: If an existing skill hasn't appeared in logs for {{DEPRECATE_AFTER_SESSIONS}} sessions, mark it deprecated
-- **Version**: When updating a skill, rename the old file to `skill.v<N>.md` as backup
+- **Version**: When updating a skill, save a copy of its previous text in the draft as `skill.v<N>.md`
 
 ### Step 6: Output Action Plan
 Before writing any files, output your proposed changes:
