@@ -16,7 +16,7 @@ What happens when a read times out halfway through? The skill might stop too ear
 | Evidence | Generated, behavior unverified | Development scores and a separate final check |
 | Cost | No additional model calls for search | Explicit limit on revisions and elapsed time |
 
-The first column describes today's workflow. The second is the proposed extension. Neither mode should replay recorded commands against live services. A successful invocation in `aj stats` tells us that the tool reported success. It cannot establish that an operation changed the intended resource.
+The first column is the default. [PR #23](https://github.com/agent-jit/AgentJIT/pull/23) implements the second for one existing AgentJIT skill. See the [offline demo](../README.md#try-the-offline-demo). Neither mode should replay recorded commands against live services. A successful invocation in `aj stats` tells us that the tool reported success. It cannot establish that an operation changed the intended resource.
 
 ## How selection works
 

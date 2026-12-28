@@ -6,7 +6,7 @@ If you keep asking Claude Code to run the same sequence of commands, AgentJIT (`
 
 For example, imagine checking a deployment after every rollout. The namespace changes, but the commands to check rollout status and list pods stay the same. AgentJIT looks for that pattern across sessions, identifies changing arguments and can generate a Bash or PowerShell script. Check the script and its arguments before using it on a real cluster.
 
-[Quick start](#quick-start) · [Installation](#installation) · [How it works](#architecture) · [Experiments](#what-the-experiments-showed) · [Design](docs/verified-programs.md)
+[Quick start](#quick-start) · [Offline demo](#try-the-offline-demo) · [Installation](#installation) · [How it works](#architecture) · [Experiments](#what-the-experiments-showed) · [Design](docs/verified-programs.md)
 
 ## Quick start
 
@@ -29,11 +29,24 @@ aj stats
 
 Review the generated files in `~/.aj/skills/` before running them. `aj stats` tracks whether a skill invocation succeeded. Use project tests or a task-specific checker to confirm the result.
 
+## Try the offline demo
+
+[PR #23](https://github.com/agent-jit/AgentJIT/pull/23) includes a rollout example you can try without a model, an account or a real cluster. In a checkout that includes that change, use Go 1.24+, Bash and Python 3 on Linux or macOS.
+
+```bash
+go build -o ./aj ./cmd/aj
+python3 examples/rollout/demo.py ./aj
+```
+
+The demo compiles four simulated sessions into a Bash script. Watch the original script ignore a new replica count, then see two deterministic edits fix the argument and reject bad inputs. The selected script runs against three unseen cases. The demo uses a temporary home and deletes it on exit.
+
 ## Improving a skill
 
-The first question is whether the skill does the right work on a new input. A command can exit successfully after editing the wrong file. A rollout script can recover from a read error by repeating a write.
+The first question is whether the skill does the right work on a new input. A command can exit successfully after editing the wrong file. A rollout script that restarts after a read error can accidentally repeat a write.
 
-Our [design for improving generated skills](docs/verified-programs.md) keeps the default compile path inexpensive. A project with independent checks could opt into several attempts, compare candidates on the same examples and check the winner on unseen cases. The same search engine could later compare multi-file tools. You need no task file or evaluation command to get started.
+Ordinary `aj compile` needs no task file or evaluation command. The [experimental implementation](https://github.com/agent-jit/AgentJIT/pull/23) adds `aj compile --search plan.json` for teams with independent checks. It compares revisions of a single skill and reports the result. Add `--apply` to install the winner of a new run. Only use a trusted plan because its commands run with your permissions.
+
+The [design notes](docs/verified-programs.md) explain how the same engine can compare larger programs.
 
 ## What the experiments showed
 
