@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "skill": "bin-az-aks-get-credentials",
+  "goal": "Allow a positive replica count in the Bash runbook. Default to four. Reject bad inputs before calling either tool.",
+  "generator": ["python3", "revise.py"],
+  "evaluator": ["python3", "evaluate.py"],
+  "rounds": 2,
+  "width": 1,
+  "timeout_seconds": 30
+}

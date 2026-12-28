@@ -34,6 +34,7 @@ type Step struct {
 type Candidate struct {
 	Step
 	Digest      string   `json:"digest"`
+	DuplicateOf int      `json:"duplicate_of,omitempty"`
 	Development *Verdict `json:"development,omitempty"`
 }
 
@@ -71,6 +72,7 @@ func Run(ctx context.Context, root string, plan Plan, generate Generate, evaluat
 		return result, fmt.Errorf("invalid search plan: revisions require positive width and an evaluator")
 	}
 	var best Candidate
+	seen := make(map[string]int)
 	for round := 0; round <= plan.Rounds; round++ {
 		parent := best
 		width := plan.Width
@@ -104,7 +106,13 @@ func Run(ctx context.Context, root string, plan Plan, generate Generate, evaluat
 				return result, err
 			}
 			c.Digest = digest
-			if evaluate != nil {
+			// Count unchanged proposals against the generator budget but do
+			// not let a lucky rerun of the same files displace another candidate.
+			if first := seen[digest]; first != 0 {
+				c.DuplicateOf = first
+				c.Development = result.Attempts[first-1].Development
+			} else if evaluate != nil {
+				seen[digest] = c.ID
 				c.Development, err = c.check(ctx, root, evaluate, Development)
 				if err != nil {
 					return result, err

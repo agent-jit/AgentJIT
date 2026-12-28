@@ -121,3 +121,23 @@ func TestAbortWithoutSelection(t *testing.T) {
 		})
 	}
 }
+
+func TestUnchangedCandidateCostsAnAttemptButNoExtraCheck(t *testing.T) {
+	checks := 0
+	gen := func(_ context.Context, dir string, _ Step, _ Verdict) error {
+		return os.WriteFile(filepath.Join(dir, "version"), []byte("same"), 0600)
+	}
+	check := func(_ context.Context, _ string, _ Phase) (Verdict, error) {
+		checks++
+		return Verdict{Pass: true, Score: float64(checks)}, nil
+	}
+	r, err := Run(t.Context(), t.TempDir(), Plan{Rounds: 2, Width: 2}, gen, check)
+	if err != nil || r.Selected != 1 || len(r.Attempts) != 5 || checks != 2 {
+		t.Fatalf("result %+v, %d checks, %v", r, checks, err)
+	}
+	for _, a := range r.Attempts[1:] {
+		if a.DuplicateOf != 1 || a.Development.Score != 1 {
+			t.Fatalf("unexpected duplicate %+v", a)
+		}
+	}
+}
