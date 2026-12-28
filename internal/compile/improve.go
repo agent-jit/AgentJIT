@@ -230,7 +230,10 @@ func runAdapter(ctx context.Context, cwd string, argv []string, request []byte) 
 }
 
 func reviseClaude(ctx context.Context, dir, goal string, previous search.Verdict) (float64, error) {
-	prompt := fmt.Sprintf("Revise the skill in this directory in place. Keep SKILL.md, metadata.json and the skill name. Only edit files here. Do not run commands. Goal: %s\nPrevious checks passed: %t. Score: %g. Development feedback: %s", goal, previous.Pass, previous.Score, previous.Feedback)
+	prompt := fmt.Sprintf(`Revise the skill in this directory in place. Keep SKILL.md, metadata.json and the skill name. Only edit files here. Do not run commands.
+Preserve the recovery instructions and return failures to the calling agent with the original stderr and exit status. Keep step numbers and totals accurate after edits. Do not launch an agent or automatically replay writes.
+Goal: %s
+Previous checks passed: %t. Score: %g. Development feedback: %s`, goal, previous.Pass, previous.Score, previous.Feedback)
 	out, err := runAdapter(ctx, dir, []string{"claude", "--print", "--output-format", "json", "--tools", "Read,Write,Edit,Glob,Grep", "--allowedTools", "Read,Write,Edit,Glob,Grep", "-p", prompt}, nil)
 	if err != nil {
 		return 0, err

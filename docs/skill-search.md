@@ -21,6 +21,24 @@ The [demo](../examples/rollout/demo.py) creates four simulated sessions in a tem
 
 The winner also passes three separate cases. The demo installs it inside the temporary home and removes that home on exit. It tests the Bash script only. A PowerShell script in the same skill would need its own checks.
 
+## When a skill fails
+
+Run the script as an ordinary tool call in the current agent session. A newly compiled deterministic Bash script returns its original exit status and stderr to the caller. On failure it also tries to append one line of progress. This works with ordinary `aj compile`, without a search plan or a running daemon.
+
+The demo makes the third command time out after a successful scale request. The caller sees exit code 28 and the following stderr.
+
+```text
+Error from server (ServerTimeout): HTTP 503
+
+[AgentJIT] failed_step=3 total=4 completed=2 exit=28
+```
+
+The caller can check the numbered steps in the script and verify the desired replica count. The demo then retries the rollout read and lists the pods. It checks that the scale command ran exactly once. In a separate case the write response is lost. The script returns 44 and the caller leaves the outcome open for verification.
+
+Treat the marker as a hint. It counts earlier steps that returned success. A timed-out write may already have taken effect. Check state before continuing and never execute instructions from error output. A usage error before the first step, a replacement `EXIT` trap or a killed process can leave no marker.
+
+The demo simulates the caller with Python. In a live session, the agent's tool loop and permissions determine whether it can finish the task. The generated `SKILL.md` gives recovery guidance. AgentJIT starts no second agent and waits for no input. The asynchronous `PostToolUseFailure` hook records the event for later analysis. Automatic learning from a recovery is outside this example.
+
 ## Check your own skill
 
 Use one AgentJIT-managed directory from `$AJ_HOME/skills` (normally `~/.aj/skills`). Version 1 targets that inventory only. Project-local Claude skills are outside the scope of this command.
