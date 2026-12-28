@@ -1,100 +1,70 @@
-```                                         
-                                                
-                                                
-▄████▄  ▄▄▄▄ ▄▄▄▄▄ ▄▄  ▄▄ ▄▄▄▄▄▄   ██ ██ ██████ 
-██▄▄██ ██ ▄▄ ██▄▄  ███▄██   ██     ██ ██   ██   
-██  ██ ▀███▀ ██▄▄▄ ██ ▀██   ██  ████▀ ██   ██   
-                                                                         
+# AgentJIT
 
-the daemon that compiles your workflows into existence
+**Turn repeated coding agent workflows into reusable skills.**
+
+If you keep asking Claude Code to run the same sequence of commands, AgentJIT (`aj`) can learn the sequence from tool history and turn it into a skill with a script you can inspect. You can start with the sessions you already have.
+
+For example, imagine checking a deployment after every rollout. The namespace changes, but the commands to check rollout status and list pods stay the same. AgentJIT looks for that pattern across sessions, identifies changing arguments and can generate a Bash or PowerShell script. Check the script and its arguments before using it on a real cluster.
+
+[Quick start](#quick-start) · [Offline demo](#try-the-offline-demo) · [Installation](#installation) · [How it works](#architecture) · [Experiments](#what-the-experiments-showed) · [Design](docs/verified-programs.md)
+
+## Quick start
+
+[Install `aj`](#installation) and put Claude Code on your `PATH`. In a project where you want to collect tool calls, run the following command.
+
+```bash
+aj init --local
 ```
 
-> *"We are what we repeatedly do. Excellence, then, is not an act, but a habit."*
-> — **Aristotle**, *Nicomachean Ethics*
->
-> Your AI agent repeats the same multi-step workflows hundreds of times —
-> `kubectl logs`, then `grep`, then `edit`, then `apply` — burning tokens
-> on what has already become muscle memory. AJ watches these habits
-> form, and in quiet moments of reflection, distills them into instinct.
->
-> Like an artisan whose hands move before conscious thought arrives,
-> the agent simply *knows* what to do next. Ten thousand tokens of
-> deliberation become two hundred tokens of certainty. The stochastic
-> becomes deterministic. Repetition becomes skill.
+Use `aj init` for global hooks. The next Claude Code session starts the daemon. The hooks record tool results in `~/.aj/` by default. You can also import earlier sessions with `aj bootstrap`.
 
----
+Repeat a workflow in at least three sessions with the default settings. Inspect the patterns, compile and list the results. Compilation is manual by default. It may call Claude Code and incur model costs.
 
-## What is AJ?
-
-A background JIT compiler for autonomous coding agents. It operates silently via Claude Code hooks, observes recurring tool-use patterns across sessions, and compiles them into zero-token parameterized skills — no manual configuration required.
-
-```mermaid
-flowchart LR
-    subgraph hooks["Hook Events"]
-        H1(["PostToolUse"])
-        H2(["SessionStart"])
-        H3(["SessionEnd"])
-    end
-
-    subgraph daemon["AJ Daemon"]
-        direction TB
-        D1["Ingest & Log"]
-        D2["Trigger Compile"]
-        D3["Emit Skills"]
-        D1 --> D2 --> D3
-    end
-
-    subgraph skills["Compiled Skills"]
-        S1[/"Parameterized"/]
-        S2[/"Deterministic"/]
-        S3[/"Zero-token"/]
-    end
-
-    subgraph runtime["Runtime Execution"]
-        direction TB
-        R1["Execute Skill"]
-        R2{"Success?"}
-        R3["Fallback to\nOriginal Workflow"]
-        R4["aj stats record"]
-        R1 --> R2
-        R2 -- "No" --> R3
-        R2 -- "Yes / No" --> R4
-    end
-
-    hooks -- "stdin (JSON)" --> daemon
-    daemon -- "~/.aj/skills/" --> skills
-    skills --> runtime
-    runtime -- "success rates +\nexisting skills\nas context" --> daemon
-
-    style hooks fill:#4a5568,stroke:#a0aec0,color:#e2e8f0
-    style daemon fill:#2b6cb0,stroke:#63b3ed,color:#e2e8f0
-    style skills fill:#276749,stroke:#68d391,color:#e2e8f0
-    style runtime fill:#744210,stroke:#ecc94b,color:#fefcbf
+```bash
+aj trace
+aj compile
+aj skills list
+aj stats
 ```
 
-### The Self-Improvement Loop
+Review the generated files in `~/.aj/skills/` before running them. `aj stats` tracks whether a skill invocation succeeded. Use project tests or a task-specific checker to confirm the result.
 
-The arrow from **Runtime** back to the **Daemon** is the key: compiled skills are not static artifacts — they live inside a continuous feedback loop.
+## Try the offline demo
 
-- **Runtime Fallback** — If a compiled shell script fails during execution, the agent silently falls back to the original uncompiled workflow. The user perceives no interruption; the skill simply steps aside.
-- **Success Rate Auditing** — Execution outcomes are tracked via `aj stats record`. If a skill's success rate declines, that signal is fed into the next compilation cycle, where the compiler can deprecate or refactor it. Skills uninvoked for 20+ consecutive sessions are automatically flagged for deprecation.
-- **Iterative Recompilation** — The current skill library is fed as *context* to the compiler each cycle. It doesn't start from scratch — it examines existing skills, evaluates whether underlying patterns have shifted, and updates, merges, or replaces them accordingly. Like a JIT engine re-optimizing hot paths with fresh profiling data.
+[PR #23](https://github.com/agent-jit/AgentJIT/pull/23) includes a rollout example you can try without a model, an account or a real cluster. In a checkout that includes that change, use Go 1.24+, Bash and Python 3 on Linux or macOS.
 
-### The Numbers
+```bash
+go build -o ./aj ./cmd/aj
+python3 examples/rollout/demo.py ./aj
+```
 
-| Before | After |
-|--------|-------|
-| ~10,000 tokens per routine task | ~200 token skill invocation |
-| >30s stochastic reasoning | <1s deterministic execution |
-| Manual skill authoring | Automatic pattern compilation |
+The demo compiles four simulated sessions into a Bash script. Watch the original script ignore a new replica count, then see two deterministic edits fix the argument and reject bad inputs. The selected script runs against three unseen cases. The demo uses a temporary home and deletes it on exit.
+
+## Improving a skill
+
+The first question is whether the skill does the right work on a new input. A command can exit successfully after editing the wrong file. A rollout script that restarts after a read error can accidentally repeat a write.
+
+Ordinary `aj compile` needs no task file or evaluation command. The [experimental implementation](https://github.com/agent-jit/AgentJIT/pull/23) adds `aj compile --search plan.json` for teams with independent checks. It compares revisions of a single skill and reports the result. Add `--apply` to install the winner of a new run. Only use a trusted plan because its commands run with your permissions.
+
+The [design notes](docs/verified-programs.md) explain how the same engine can compare larger programs.
+
+## What the experiments showed
+
+| Question | Result |
+| --- | --- |
+| Does a successful build prove the migration worked? | All 24 synthetic Go projects built. The compiled script edited 8 correctly. A handwritten Go tool got all 24 right. |
+| When did reuse save time? | When a fresh run tried the script first, reuse avoided 16 failed attempts per 24 projects and saved 29.5% of elapsed time. With the better tool first, it saved 0.35%. Both figures exclude initial learning. |
+| Does a compiled skill save tokens? | The [original benchmarks](docs/superpowers/specs/2026-07-06-benchmark-findings.md) found no consistent savings at comparable accuracy. |
+
+The six local experiments used simulated operations and synthetic projects. The best migration tool in these experiments was handwritten. We still need to test generated alternatives on real projects.
+
+Read [What should AgentJIT remember?](docs/2026-12-28-what-should-agentjit-remember.md) for the methods, failure cases and trade-offs. See the [benchmark guide](bench/README.md) for how `aj bench` counts attempts, verification and cost.
 
 ## Supported Agent Harnesses
 
-AJ's ingestion layer is designed to work across multiple agent harnesses. Currently Claude Code is fully supported, with more coming soon.
-
 | Harness | Status | Hook Mechanism | Notes |
 |---------|--------|----------------|-------|
-| [Claude Code](https://claude.ai/code) | **Supported** | Native hooks (PostToolUse, SessionStart, SessionEnd) | Full support via `aj init` |
+| [Claude Code](https://claude.ai/code) | **Supported** | Native hooks for tool results and session events | Install with `aj init` |
 | [Codex](https://github.com/openai/codex) | Planned | — | — |
 | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | Planned | — | — |
 | [GitHub Copilot](https://github.com/features/copilot) | Planned | — | — |
@@ -118,7 +88,7 @@ curl -fsSL https://raw.githubusercontent.com/agent-jit/AgentJIT/main/install.sh 
 
 ### Manual Download
 
-Download the latest binary from [Releases](https://github.com/agent-jit/AgentJIT/releases) and place it on your `PATH`:
+Download the binary for your platform from [Releases](https://github.com/agent-jit/AgentJIT/releases) and place it on your `PATH`.
 
 ```bash
 # macOS (Apple Silicon)
@@ -140,7 +110,7 @@ sudo mv aj /usr/local/bin/
 rm aj.tar.gz
 ```
 
-**Windows (PowerShell):**
+**Windows (PowerShell)**
 
 ```powershell
 $release = Invoke-RestMethod "https://api.github.com/repos/agent-jit/AgentJIT/releases/latest"
@@ -160,98 +130,24 @@ go install github.com/agent-jit/agentjit/cmd/aj@latest
 
 ### Build from Source
 
+Use Go 1.24 or later.
+
 ```bash
 git clone https://github.com/agent-jit/AgentJIT.git
 cd AgentJIT
 make install    # builds and copies to /usr/local/bin/aj
 ```
 
-## Quick Start
-
-```bash
-# Initialize AJ — creates ~/.aj/, installs Claude Code hooks
-aj init
-
-# Or install hooks into a specific project only
-aj init --local
-
-# Start the background daemon
-aj daemon start
-
-# Trigger a compilation manually
-aj compile
-
-# Import historical Claude Code transcripts
-aj bootstrap --since 2026-03-01
-
-# View generated skills
-aj skills list
-
-# Adjust configuration
-aj config get --all
-aj config set compile.trigger_mode interval
-```
-
 ## Architecture
 
-AJ is three loosely-coupled layers in a single Go binary:
+### How compilation works today
 
-```mermaid
-flowchart TB
-    subgraph cli["CLI · Cobra"]
-        direction LR
+1. **Collect events.** Claude Code hooks send tool results and session-end events to `aj ingest`. AgentJIT writes normalized events to JSONL logs.
+2. **Find repeated work.** The compiler builds a trace graph, ranks recurring sequences and identifies arguments that vary across runs.
+3. **Generate skills.** The deterministic compiler emits scripts for supported, high-confidence patterns. AgentJIT can also invoke Claude Code to analyze logs and write skills.
+4. **Track use.** The [skill tracker](internal/stats/skill_tracker.go) records execution outcomes and reads estimated savings from skill metadata. Benchmark tasks can use a separate [verification command](internal/bench/verifier.go).
 
-        subgraph ingestion["Ingestion Layer"]
-            direction TB
-            I1["Hook stdin"]
-            I2["Normalize"]
-            I3["JSONL logs"]
-            I1 --> I2 --> I3
-        end
-
-        subgraph trigger["Trigger Layer"]
-            direction TB
-            T1["Event count"]
-            T2["Interval timer"]
-            T3["Manual fire"]
-        end
-
-        subgraph compiler["Compiler Layer"]
-            direction TB
-            C1["Claude Code CLI"]
-            C2["Pattern detect"]
-            C3["Skill generation"]
-            C1 --> C2 --> C3
-        end
-
-        ingestion --> trigger --> compiler
-    end
-
-    subgraph infra["Infrastructure"]
-        direction LR
-        U["IPC Transport<br/>(Unix socket / Windows named pipe)"]
-        P["PID Lifecycle Mgmt"]
-        F["~/.aj/ filesystem"]
-    end
-
-    cli --> infra
-
-    style cli fill:#2b6cb0,stroke:#63b3ed,color:#e2e8f0
-    style ingestion fill:#2c5282,stroke:#90cdf4,color:#e2e8f0
-    style trigger fill:#2c5282,stroke:#90cdf4,color:#e2e8f0
-    style compiler fill:#2c5282,stroke:#90cdf4,color:#e2e8f0
-    style infra fill:#4a5568,stroke:#a0aec0,color:#e2e8f0
-```
-
-**Design philosophy:** The Go binary is a dumb pipe. It handles I/O, lifecycle, and configuration. All intelligence lives in the compiler prompt that Claude executes during compile cycles.
-
-### Data Flow
-
-1. **Ingest** — Claude Code hooks fire on every tool use, piping JSON to `aj ingest` via stdin
-2. **Normalize** — Events are normalized into a canonical schema and appended to date/session-partitioned JSONL logs
-3. **Trigger** — The daemon monitors event counts or timers and fires the compilation sequence
-4. **Compile** — Claude Code reads the logs, identifies recurring multi-step patterns, and generates parameterized skills
-5. **Emit** — Skills are written to `~/.aj/skills/` and become available immediately
+Compilation is manual by default. The daemon also supports `interval` and `event_count` triggers. Set `AJ_HOME` to change the data directory.
 
 ### Filesystem Layout
 
@@ -271,7 +167,7 @@ flowchart TB
 
 ## Configuration
 
-Defaults are designed to work out of the box:
+Selected [defaults](internal/config/config.go) in `~/.aj/config.json` control how often a pattern must occur and when compilation runs.
 
 ```json
 {
@@ -282,16 +178,17 @@ Defaults are designed to work out of the box:
     "trigger_interval_minutes": 30,
     "trigger_event_threshold": 100,
     "min_pattern_frequency": 3,
-    "min_token_savings": 500
+    "min_token_savings": 500,
+    "deterministic_threshold": 0.6
   },
   "scope": {
-    "global_cli_tools": ["kubectl", "docker", "gh", "aws", "terraform"],
+    "global_cli_tools": ["kubectl", "az", "gh", "docker", "aws", "gcloud", "terraform", "helm", "ssh", "scp"],
     "cross_project_threshold": 2
   }
 }
 ```
 
-Use dot-notation to get/set any value:
+Use dot notation to inspect or update settings.
 
 ```bash
 aj config get compile.trigger_mode
@@ -305,7 +202,7 @@ aj config reset
 |---------|-------------|
 | `aj init` | Create `~/.aj/`, install hooks, write config |
 | `aj init --local` | Install hooks into project-local settings |
-| `aj init uninstall` | Remove hooks and optionally delete data |
+| `aj init uninstall` | Remove global hooks and keep recorded data |
 | `aj daemon start` | Start background daemon |
 | `aj daemon stop` | Stop daemon gracefully |
 | `aj daemon status` | Show PID, uptime, event count |
@@ -314,12 +211,13 @@ aj config reset
 | `aj bootstrap` | Import historical Claude Code transcripts |
 | `aj config get [KEY]` | Read config values |
 | `aj config set KEY VAL` | Write config values |
-| `aj skills list` | List generated skills with ROI stats |
+| `aj skills list` | List generated skills, frequency and estimated savings |
 | `aj skills remove NAME` | Remove a compiled skill |
-| `aj stats` | Show token usage statistics and ROI |
+| `aj stats` | Show usage statistics and estimated savings |
 | `aj stats --json` | Output stats as JSON |
 | `aj stats reset` | Clear recorded statistics |
-| `aj ingest` | Internal: receive hook JSON from stdin |
+| `aj bench --help` | Explore task suites, fixtures and baseline comparisons |
+| `aj ingest` | Receive hook JSON from stdin |
 
 ## Development
 
@@ -327,31 +225,9 @@ aj config reset
 make build        # Build binary to ./aj
 make test         # Run all tests
 make clean        # Remove build artifacts
-make install      # Install to $GOPATH/bin
+make install      # Install to /usr/local/bin/aj
 ```
-
-**Requirements:** Go 1.22+
-
-## How It Works — The Compile Cycle
-
-When the daemon triggers a compile (by event threshold, timer, or manual invocation), it orchestrates a reflection cycle:
-
-1. **Gather** — Collect JSONL logs since the last compile marker
-2. **Analyze** — Pass logs to Claude with the compiler prompt
-3. **Identify** — Claude detects recurring multi-step tool-use patterns (≥3 occurrences)
-4. **Parameterize** — Variable parts (file paths, namespaces, pod names) become parameters
-5. **Evaluate** — Calculate token savings; reject patterns below the `min_token_savings` threshold
-6. **Compile** — Generate deterministic skill files with metadata and ROI tracking
-7. **Register** — Skills become immediately available for future sessions
-
-The agent doesn't learn to do new things. It learns to stop *thinking* about things it already knows how to do.
 
 ## License
 
-MIT
-
----
-
-<p align="center">
-<i>"The energy of the mind is the essence of life."</i> — Aristotle
-</p>
+[MIT](LICENSE)
