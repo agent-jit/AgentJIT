@@ -1,22 +1,39 @@
 # AgentJIT
 
-**Turn recurring work into programs you can verify and reuse.**
+**Turn repeated coding agent workflows into reusable skills.**
 
-AgentJIT (`aj`) is a just-in-time compiler for coding agents. Our goal is an **open framework for program generation, verification and reuse**. A developer, coding agent or CI job should be able to submit a task, examples and an independent check, then get back a program and the evidence for when to use it.
+If you keep asking Claude Code to run the same sequence of commands, AgentJIT (`aj`) can learn the sequence from tool history and turn it into a skill with a script you can inspect. You can start with the sessions you already have.
 
-Today, AgentJIT observes Claude Code tool calls, finds recurring sequences and compiles them into skills. For supported patterns it can generate parameterized Bash and PowerShell scripts locally.
+For example, imagine checking a deployment after every rollout. The namespace changes, but the commands to check rollout status and list pods stay the same. AgentJIT looks for that pattern across sessions, identifies changing arguments and can generate a Bash or PowerShell script. Check the script and its arguments before using it on a real cluster.
 
-[Quick start](#quick-start) · [Installation](#installation) · [Experiment report](docs/2026-12-28-what-should-agentjit-remember.md) · [Framework proposal](docs/verified-programs.md)
+[Quick start](#quick-start) · [Installation](#installation) · [How it works](#architecture) · [Experiments](#what-the-experiments-showed) · [Design](docs/verified-programs.md)
 
-## From scripts to programs
+## Quick start
 
-Suppose twenty repositories need the same API migration. A text replacement can rename a local function by mistake and still leave the project building. A Go tool can inspect which symbol each call refers to. An independent checker can then verify that every required call changed and every unrelated reference stayed intact.
+[Install `aj`](#installation) and put Claude Code on your `PATH`. In a project where you want to collect tool calls, run the following command.
 
-In the [proposed framework](docs/verified-programs.md), a project could plug in its own generator, build tools and verifier through a JSON interface. The generator could produce a CLI and supporting packages. AgentJIT would build the program, test it on fresh inputs, feed failures back for repair and verify the result on every reuse.
+```bash
+aj init --local
+```
 
-> **Project status**
->
-> Multi-file program generation, third-party adapters and automatic verification on reuse are proposed features. Today, you can use `aj bench` to test an agent against a project-defined verification command.
+Use `aj init` for global hooks. The next Claude Code session starts the daemon. The hooks record tool results in `~/.aj/` by default. You can also import earlier sessions with `aj bootstrap`.
+
+Repeat a workflow in at least three sessions with the default settings. Inspect the patterns, compile and list the results. Compilation is manual by default. It may call Claude Code and incur model costs.
+
+```bash
+aj trace
+aj compile
+aj skills list
+aj stats
+```
+
+Review the generated files in `~/.aj/skills/` before running them. `aj stats` tracks whether a skill invocation succeeded. Use project tests or a task-specific checker to confirm the result.
+
+## Improving a skill
+
+The first question is whether the skill does the right work on a new input. A command can exit successfully after editing the wrong file. A rollout script can recover from a read error by repeating a write.
+
+Our [design for improving generated skills](docs/verified-programs.md) keeps the default compile path inexpensive. A project with independent checks could opt into several attempts, compare candidates on the same examples and check the winner on unseen cases. The same search engine could later compare multi-file tools. You need no task file or evaluation command to get started.
 
 ## What the experiments showed
 
@@ -26,7 +43,7 @@ In the [proposed framework](docs/verified-programs.md), a project could plug in 
 | When did reuse save time? | When a fresh run tried the script first, reuse avoided 16 failed attempts per 24 projects and saved 29.5% of elapsed time. With the better tool first, it saved 0.35%. Both figures exclude initial learning. |
 | Does a compiled skill save tokens? | The [original benchmarks](docs/superpowers/specs/2026-07-06-benchmark-findings.md) found no consistent savings at comparable accuracy. |
 
-The six local experiments used simulated operations and synthetic projects. The next test is whether AgentJIT can generate a tool that holds up against the best existing option on real repositories.
+The six local experiments used simulated operations and synthetic projects. The best migration tool in these experiments was handwritten. We still need to test generated alternatives on real projects.
 
 Read [What should AgentJIT remember?](docs/2026-12-28-what-should-agentjit-remember.md) for the methods, failure cases and trade-offs. See the [benchmark guide](bench/README.md) for how `aj bench` counts attempts, verification and cost.
 
@@ -107,27 +124,6 @@ git clone https://github.com/agent-jit/AgentJIT.git
 cd AgentJIT
 make install    # builds and copies to /usr/local/bin/aj
 ```
-
-## Quick start
-
-Install `aj` and make sure Claude Code is on your `PATH`. Run the following command in a project where you want to collect tool calls.
-
-```bash
-aj init --local
-```
-
-Use `aj init` for global hooks. The next Claude Code session starts the daemon. The hooks record tool results in `~/.aj/` by default. You can also import earlier sessions with `aj bootstrap`.
-
-After repeating a workflow across sessions, inspect the patterns and trigger compilation.
-
-```bash
-aj trace
-aj compile
-aj skills list
-aj stats
-```
-
-Review the generated files in `~/.aj/skills/` before running them. `aj stats` tracks whether a skill invocation succeeded. Use project tests or a task-specific checker to confirm the result.
 
 ## Architecture
 

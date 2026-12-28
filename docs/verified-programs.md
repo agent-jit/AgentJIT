@@ -1,94 +1,83 @@
-# An open framework for verified programs
+# Improving a generated skill
 
 **Design proposal · 28 December 2026**
 
-[AgentJIT](../README.md) currently turns tool traces into skills. This proposal extends the same idea to a program that an agent, developer or CI job can build once and use on new inputs. The public adapter interface and the reuse loop described below are still under design. [Try the existing benchmark](#what-you-can-try-today) to get started with a project-defined check.
+A developer asks a coding agent to check a rollout in several namespaces. The agent runs the same commands each time. [AgentJIT](../README.md) can already find that sequence and generate a skill. The developer should be able to review it without writing a task specification, building a test harness or choosing a search strategy.
 
-## Start with a task that repeats
+What happens when a read times out halfway through? The skill might stop too early. It might also restart the whole sequence and repeat a write. A project with a simulated cluster can compare different ways to handle the timeout before anyone uses the script on a real cluster.
 
-A team is replacing a deprecated Go API across twenty repositories. The first repository supplies a few examples of correct changes. The team wants a command it can run on the other nineteen, with an explanation whenever the command cannot handle a case.
+## One default and an optional improvement loop
 
-A generator could produce a Go module with a CLI, a package that resolves symbols, a rewriter and tests. AgentJIT would build that module once per revision and run the same binary against different repositories. A shell script, an existing tool and the generated module could all enter the same evaluation.
-
-A useful boundary is whether we can describe the inputs, run the program again and check the output independently. A multi-file migration tool meets that test. A service that needs live production traffic and irreversible writes is a poor first target.
-
-## Two ways to use the framework
-
-- **Call AgentJIT as a tool.** An agent or CI job supplies a task directly, even with no session history. It receives a machine-readable decision, the artifact reference if accepted, verification results, attempts and cost. A skill produced by `aj compile` could also serve as a starting candidate.
-- **Bring your own tools.** A project registers executables for generation, building, running and verification. It can change the model, use a deterministic generator or skip generation and supply an existing program. An optional challenger proposes difficult inputs and deliberately wrong outputs to test the verifier.
-
-Start with a versioned JSON protocol over standard input and output. Adapters can be written in any language. An SDK or an MCP server could wrap the same protocol later.
-
-## A proposed integration
-
-The following example sketches a task description. The project supplies the named adapters and case sets.
-
-```json
-{
-  "version": 1,
-  "task": "go-api-migration",
-  "goal": "Rename direct calls of the package function OldName to NewName. Preserve other references.",
-  "examples": "cases/development",
-  "generator": "coding-agent",
-  "build": "build-go-cli",
-  "run": "apply-migration",
-  "verify": "check-go-migration",
-  "max_attempts": 4
-}
-```
-
-| Step | Input | Output |
+| | Everyday compilation | Project-defined evaluation |
 | --- | --- | --- |
-| Generate | Goal, development examples, previous candidate and failure details | A source directory or a patch to the previous candidate |
-| Build | Candidate source and a pinned toolchain | A runnable artifact and its digest, or diagnostics |
-| Run | Artifact and a fresh copy of one input | Proposed edits, logs and exit status |
-| Verify | Original input, proposed result and project-owned checks | Pass, fail with a counterexample, or an inconclusive result |
+| Input | Repeated tool calls | A skill, a budget and independent checks |
+| Generation | Deterministic where possible, one Claude Code fallback when needed | Start with the skill, then revise it using development feedback |
+| Execution | Generate files for review | The project evaluator decides how to test a copy |
+| Evidence | Generated, behavior unverified | Development scores and a separate final check |
+| Cost | No additional model calls for search | Explicit limit on revisions and elapsed time |
 
-### How a candidate earns reuse
+The first column describes today's workflow. The second is the proposed extension. Neither mode should replay recorded commands against live services. A successful invocation in `aj stats` tells us that the tool reported success. It cannot establish that an operation changed the intended resource.
+
+## How selection works
+
+In [Beating Neural Nets with Code](https://trinkle23897.github.io/beating-neural-nets/), each round of ImageNet experiments started several attempts from the same program. The best development result became the starting point for the next round. We can use that idea for scripts as long as a faster or more ambitious program cannot win by breaking a required behavior.
 
 ```mermaid
 flowchart TD
-    A["Task and examples"] --> B["Generate or revise"]
-    B --> C["Build and run"]
-    C --> D{"Development checks"}
-    D -->|"Failure with budget left"| B
-    D -->|"Inconclusive or final failure"| H["Hand back to caller"]
-    D -->|"Pass"| E["Freeze artifact"]
-    E --> F{"Held-out checks"}
-    F -->|"Fail or inconclusive"| H
-    F -->|"Pass"| G["Offer for opt-in reuse"]
+    A["Generated skill"] --> B["Check a copy on development cases"]
+    B --> C{"Required checks pass?"}
+    C -->|Yes| D["Compare with the best valid version"]
+    C -->|No| E["Keep diagnostics for repair"]
+    D --> F{"More attempts?"}
+    E --> F
+    F -->|Yes| G["Revise copies of the same parent"]
+    G --> B
+    F -->|No| H{"Valid candidate?"}
+    H -->|No| I["Keep prior skill"]
+    H -->|Yes| J["Freeze winner and check unseen inputs"]
+    J -->|Fail or unknown| I
+    J -->|Pass| K["Offer checked version"]
 ```
 
-AgentJIT would enforce the attempt budget and reject revisions that break previously passing cases. Build errors and failed development checks can guide a repair. Freeze the selected artifact before evaluating held-out cases. Keep those cases out of the repair loop. If the artifact fails the final check, return the failure to the caller and keep the artifact inactive.
+For the rollout example, require the correct resource and argument order, at most one write and a safe stop on an unknown error. Among candidates that meet those constraints, prefer the one that completes more recoverable cases within the retry budget. A failing program may supply useful repair feedback. It can never displace a valid program. Keep the incumbent on a tie.
 
-## What verification would mean
+A single attempt preserves today's cost. One revision per round supports sequential repair. Several revisions per round let independent proposals compete. Bound the number of attempts even when every one fails. Stop early if a valid candidate reaches the project's target. The final check sees only the selected version, once. Keep its examples and diagnostics out of the search.
 
-For the migration, check that every targeted call resolves to the new package function. Also check that unrelated names, function values, comments and files stay unchanged. Test the verifier itself with known mistakes, including a local variable that shadows the new name. A tool that changes nothing should fail on an unmigrated input and succeed on an already migrated one.
+## What belongs in the product
 
-Keep the verifier and its fixtures outside the candidate’s writable workspace. Run untrusted builds and programs in an isolated runner without production credentials. A temporary directory alone does not isolate a process. The first integration should export a reviewable diff and leave external writes to the caller.
+**Workflow discovery** reads traces, identifies repeated work and proposes parameters. It knows about Claude Code sessions and the existing deterministic compiler.
 
-Reuse is opt-in. Record the artifact, verifier and environment versions alongside the evidence. Check each new result and suspend reuse on a mismatch or failure. Retain a minimal, reviewed counterexample for the next regression test.
+**Program search** needs a directory of files, a way to propose changes and a way to evaluate them. It records parent versions, constraints, scores and costs. It should know nothing about shell syntax, session logs or skill packaging.
+
+**Skill export** turns the selected directory into the files the agent uses. Keep candidates outside the active skills directory. A failed or interrupted search must leave the previous version available. Associate any verification claim with the exact version and the checks that ran.
+
+A project can supply a trusted generator or evaluator as a command using versioned JSON over standard input and output. A generator edits its own copy. The evaluator owns any build, simulation or replay. Keep test fixtures and production credentials out of the candidate workspace. A temporary directory does not isolate an untrusted process. Use a separate sandbox for untrusted programs and adapters.
+
+## Can the same engine improve a larger program?
+
+Consider a Go migration that must change direct calls of `OldName` while preserving function values and unrelated symbols. A candidate directory could contain a Go module, a CLI, a symbol resolver and tests. A project can build that directory and run the binary against disposable copies of several repositories.
+
+Require every targeted call to change and every unrelated reference to stay intact. Then compare coverage or elapsed time. Use the strongest existing tool as a baseline and charge for generation, builds, failed attempts, review and handoffs. In [our earlier experiment](2026-12-28-what-should-agentjit-remember.md#where-reuse-saved-time), the best fixed tool was already competitive. A general-purpose CLI or SDK can wait until another application demonstrates a need for it.
 
 ## What you can try today
 
-The current benchmark accepts a JSONL task with a project-defined check. For example, in a trusted Go test project with a failing migration test, put the following line in `tasks.jsonl`.
+The existing benchmark accepts a JSONL task with a project-defined check. In a trusted Go test project with a failing migration test, put the following line in `tasks.jsonl`.
 
 ```json
 {"id":"rename-api","prompt":"Migrate direct calls of OldName to NewName. Preserve function values.","verify":{"command":["go","test","./..."]}}
 ```
 
-Run the benchmark from the test project. This invokes Claude Code for each attempt and may incur model costs.
+Run the benchmark from the test project. It invokes Claude Code for each attempt and may incur model costs.
 
 ```bash
 aj bench --tasks tasks.jsonl --rollouts 3 --json
 ```
 
-This measures whether an agent completes the task. It does not produce a reusable migration tool. Today the agent and the verifier share a copy of the project, so a test stored there can change during the run. See [benchmark isolation and accounting](../bench/README.md) before running a suite.
+This measures task completion. It produces no reusable migration tool. The agent and verifier share a project copy, so a test stored there can change during a run. See [benchmark isolation and accounting](../bench/README.md).
 
-## First experiment
+## Delivery and acceptance
 
-The [earlier migration experiment](2026-12-28-what-should-agentjit-remember.md#where-reuse-saved-time) selected a handwritten Go tool. Automatic generation of a comparable tool remains unproven.
-
-Compare a fresh coding agent per repository, the best existing tool selected from earlier runs and a generated program reused across projects. Use the same independent checks. Count generation, builds, failed attempts, review time and handoffs. Report incorrect outputs and rejected valid results separately. Expand reuse only if it saves total work without sacrificing correctness or shifting the work to reviewers.
-
-The current [compiler backend](../internal/compile/backend.go), [benchmark runner](../internal/bench/runner.go) and [command verifier](../internal/bench/verifier.go) are starting points. A public adapter contract would let external tools participate without importing AgentJIT’s internal Go packages.
+1. Keep the [existing compiler](../internal/compile/compiler.go) usable with its current flags, triggers and skill layout. Compare generated scripts with the current release on the same traces and count model invocations.
+2. Move generation and selection into a shared engine. Exercise it on the simulated rollout and a multi-file example. Check that one broken revision cannot damage its parent.
+3. Offer an explicit way to improve a skill with project checks. Test failures, cancellation and stale versions before relying on the result. Track wrong outputs and handoffs alongside time saved.
+4. Consider automatic reuse only after measuring it separately. Recheck each new result and suspend reuse when the tool, evaluator or environment changes.
