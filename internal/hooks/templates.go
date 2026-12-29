@@ -5,6 +5,7 @@ type HookHandler struct {
 	Type    string `json:"type"`
 	Command string `json:"command"`
 	Async   bool   `json:"async,omitempty"`
+	Timeout int    `json:"timeout,omitempty"`
 }
 
 // MatcherGroup represents a matcher group containing handlers.

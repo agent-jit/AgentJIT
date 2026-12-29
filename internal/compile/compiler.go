@@ -236,6 +236,9 @@ func compileOnce(ctx context.Context, paths config.Paths, cfg config.Config, pro
 			fmt.Printf("[AJ] Trace analysis failed: %v\n", err)
 		}
 	}
+	if analysis.PatternsFound > 0 && len(analysis.Deterministic) == 0 && analysis.LLMCount == 0 {
+		return fmt.Errorf("cannot safely reconstruct program from recorded writes")
+	}
 	useModel := len(analysis.Deterministic) == 0 || analysis.LLMCount > 0
 	work, err := os.MkdirTemp(paths.Root, ".compile-")
 	if err != nil {
@@ -348,6 +351,10 @@ func RunTraceAnalysis(paths config.Paths, cfg config.Config) (TraceAnalysisResul
 	// Parameterize
 	patterns := trace.Parameterize(topPaths, events, g)
 	result.PatternsFound = len(patterns)
+	patterns = bundlePatterns(patterns, events)
+	if n := result.PatternsFound - len(patterns); n > 0 {
+		fmt.Printf("[AJ] Skipped %d incomplete or inconsistent source patterns\n", n)
+	}
 
 	// Score with data-flow bonus and route
 	detBatch, llmBatch := routePatternsWithDataFlow(patterns, cfg.Compile.DeterministicThreshold, g)
@@ -370,7 +377,7 @@ func routePatternsWithDataFlow(patterns []trace.Pattern, threshold float64, g *t
 			}
 		}
 		score := trace.ScorePatternWithDataFlow(p, dfCount)
-		if score >= threshold {
+		if score >= threshold && !unresolvedWrites(p) {
 			deterministic = append(deterministic, p)
 		} else {
 			llm = append(llm, p)

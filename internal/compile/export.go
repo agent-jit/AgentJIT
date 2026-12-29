@@ -53,6 +53,13 @@ func exportBatch(ctx context.Context, paths config.Paths, dir string, local map[
 			if err != nil {
 				return err
 			}
+			// Never merge unverified compiler output into a versioned bundle.
+			if _, err := os.Lstat(filepath.Join(dst, programManifest)); err == nil {
+				fmt.Printf("[AJ] Keeping installed program %s (use verified repair to update)\n", name)
+				continue
+			} else if !os.IsNotExist(err) {
+				return err
+			}
 			// Keep any existing companion files the compiler did not regenerate.
 			if prior != "" {
 				if err := preserveFiles(dst, draft); err != nil {

@@ -25,6 +25,18 @@ func InstallHooks(settingsPath string) error {
 	}
 
 	ajHooks := AJHooks()
+	// An opted-in harness must finish writing tool events before SessionEnd
+	// starts verification. Never persist its executable path in settings.
+	if os.Getenv("AJ_REPLAY") != "" {
+		for _, groups := range ajHooks {
+			for _, group := range groups {
+				for i := range group.Hooks {
+					group.Hooks[i].Async = false
+				}
+			}
+		}
+		ajHooks["SessionEnd"][0].Hooks[0].Timeout = 310
+	}
 
 	for event, groups := range ajHooks {
 		existing, _ := hooksObj[event].([]interface{})
@@ -107,7 +119,6 @@ func UninstallHooks(settingsPath string) error {
 
 	return writeSettings(settingsPath, settings)
 }
-
 
 func readSettings(path string) (map[string]interface{}, error) {
 	data, err := os.ReadFile(path)

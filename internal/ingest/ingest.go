@@ -14,6 +14,12 @@ import (
 // and writes it to the log. It first tries forwarding to the daemon socket;
 // on failure, falls back to direct file write.
 func IngestFromReader(r io.Reader, paths config.Paths, cfg config.Config) error {
+	return IngestWithHook(r, paths, cfg, nil)
+}
+
+// IngestWithHook writes locally and invokes after synchronously when provided.
+// Without a callback, prefer the daemon as usual.
+func IngestWithHook(r io.Reader, paths config.Paths, cfg config.Config, after func(Event) error) error {
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return fmt.Errorf("reading stdin: %w", err)
@@ -28,8 +34,10 @@ func IngestFromReader(r io.Reader, paths config.Paths, cfg config.Config) error 
 	}
 
 	// Try forwarding to daemon socket
-	if err := forwardToDaemon(paths.Socket, data); err == nil {
-		return nil
+	if after == nil {
+		if err := forwardToDaemon(paths.Socket, data); err == nil {
+			return nil
+		}
 	}
 
 	// Fallback: write directly to JSONL file
@@ -40,6 +48,9 @@ func IngestFromReader(r io.Reader, paths config.Paths, cfg config.Config) error 
 
 	// Track AJ skill executions for stats
 	stats.CheckSkillExecution(event.ToolName, event.EventType, event.SessionID, event.ToolInput, event.Error, event.ExitCode, paths)
+	if after != nil {
+		return after(event)
+	}
 	return nil
 }
 

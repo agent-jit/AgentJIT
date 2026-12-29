@@ -21,6 +21,9 @@ func NewWriter(paths config.Paths) *Writer {
 
 // Write appends a single event to the appropriate JSONL file.
 func (w *Writer) Write(event Event) error {
+	if !filepath.IsLocal(event.SessionID) || filepath.Base(event.SessionID) != event.SessionID || event.SessionID == "." {
+		return fmt.Errorf("invalid hook session id")
+	}
 	dateDir := w.paths.SessionLogDir(event.DateKey())
 	if err := os.MkdirAll(dateDir, 0755); err != nil {
 		return fmt.Errorf("creating date dir: %w", err)

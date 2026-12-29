@@ -23,8 +23,15 @@ type PatternStep struct {
 	NodeID     uint64
 }
 
+// Program records the files needed by a literal interpreter invocation.
+type Program struct {
+	Command string
+	Sources map[string]string
+}
+
 // Pattern is a fully parameterized hot path ready for compilation.
 type Pattern struct {
+	Program    *Program `json:"-"`
 	Steps      []PatternStep
 	Frequency  int
 	SessionIDs []string
