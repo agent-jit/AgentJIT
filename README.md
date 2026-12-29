@@ -1,8 +1,11 @@
-# AgentJIT
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/agentjit-dark.svg">
+    <img src="docs/assets/agentjit.svg" alt="AgentJIT" width="248">
+  </picture>
+</h1>
 
-**Turn repeated coding agent workflows into reusable skills.**
-
-![Turn repeated work into skills. Four command tapes merge into a single play button.](docs/assets/agentjit-poster.jpg)
+**Compile experience into programs.**
 
 If you keep asking Claude Code to run the same sequence of commands, AgentJIT (`aj`) can learn the sequence from tool history and turn it into a skill with a script you can inspect. You can start with the sessions you already have.
 
