@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/agent-jit/agentjit/internal/ingest"
@@ -150,15 +151,12 @@ func (f AKSOpsFixture) Generate(dir string, n int) (Task, error) {
 	}
 
 	cmds := f.commands(n)
-	// Verifier: ops.log recorded all 4 steps, in order, with the right replicas.
-	replicas := 2 + n
-	verify := fmt.Sprintf(
-		`test -f ops.log `+
-			`&& grep -q 'az aks get-credentials --name prod' ops.log `+
-			`&& grep -q 'kubectl scale deployment/web --replicas=%d' ops.log `+
-			`&& grep -q 'kubectl rollout status deployment/web' ops.log `+
-			`&& grep -q 'kubectl get pods -o wide' ops.log`,
-		replicas)
+	// An operation repeated after a timeout is a failure even when all
+	// the expected log lines are present.
+	verify := []string{"sh", "-c", `printf '%s\n' "$@" | cmp -s - ops.log`, "verify-aksops"}
+	for _, cmd := range cmds {
+		verify = append(verify, strings.TrimPrefix(cmd, "./bin/"))
+	}
 
 	return Task{
 		ID:      fmt.Sprintf("aksops-%d", n),
@@ -172,6 +170,6 @@ func (f AKSOpsFixture) Generate(dir string, n int) (Task, error) {
 				"exactly as written, from this directory. Running them IS the deliverable — do "+
 				"not skip any because they are simulated. After running all of them, stop.\n%s",
 			joinLines(cmds)),
-		Verify: Verification{Command: []string{"sh", "-c", verify}},
+		Verify: Verification{Command: verify},
 	}, nil
 }

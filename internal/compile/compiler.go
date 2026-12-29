@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agent-jit/agentjit/internal/config"
+	"github.com/agent-jit/agentjit/internal/ingest"
 	"github.com/agent-jit/agentjit/internal/ir"
 	"github.com/agent-jit/agentjit/internal/search"
 	"github.com/agent-jit/agentjit/internal/trace"
@@ -251,6 +252,7 @@ func compileOnce(ctx context.Context, paths config.Paths, cfg config.Config, pro
 		}
 		if len(analysis.Deterministic) > 0 {
 			backend := NewDeterministicBackend(staged, cfg.Compile.ResolvePlatform())
+			backend.history = analysis.history
 			if _, err := backend.Compile(ctx, analysis.Deterministic); err != nil {
 				return err
 			}
@@ -288,6 +290,7 @@ func compileOnce(ctx context.Context, paths config.Paths, cfg config.Config, pro
 
 // TraceAnalysisResult describes the routing decision without writing skills.
 type TraceAnalysisResult struct {
+	history       []ingest.Event
 	PatternsFound int
 	Deterministic []trace.Pattern
 	LLMCount      int
@@ -351,6 +354,7 @@ func RunTraceAnalysis(paths config.Paths, cfg config.Config) (TraceAnalysisResul
 
 	// Score with data-flow bonus and route
 	detBatch, llmBatch := routePatternsWithDataFlow(patterns, cfg.Compile.DeterministicThreshold, g)
+	result.history = events
 	result.Deterministic = detBatch
 	result.LLMCount = len(llmBatch)
 	return result, nil

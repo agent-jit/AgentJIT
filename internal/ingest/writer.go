@@ -3,6 +3,7 @@ package ingest
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -44,6 +45,11 @@ func (w *Writer) Write(event Event) error {
 		return fmt.Errorf("writing event: %w", err)
 	}
 
+	if event.EventType == "session_end" {
+		if err := learnRecovery(w.paths, filePath, event); err != nil {
+			log.Printf("[AJ] skipped recovery evaluation: %v", err)
+		}
+	}
 	return nil
 }
 

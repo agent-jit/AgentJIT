@@ -15,6 +15,7 @@ type RecordType string
 const (
 	RecordCompileSession RecordType = "compile_session"
 	RecordSkillExecution RecordType = "skill_execution"
+	RecordRecovery       RecordType = "read_recovery"
 )
 
 // Record is the envelope written to stats.jsonl.
@@ -26,20 +27,20 @@ type Record struct {
 
 // CompileSessionData holds metrics for a single compile invocation.
 type CompileSessionData struct {
-	SessionID               string  `json:"session_id"`
-	InputTokens             int     `json:"input_tokens"`
-	OutputTokens            int     `json:"output_tokens"`
-	CacheCreationTokens     int     `json:"cache_creation_input_tokens"`
-	CacheReadTokens         int     `json:"cache_read_input_tokens"`
-	TotalCostUSD            float64 `json:"total_cost_usd"`
-	DurationMs              int64   `json:"duration_ms"`
-	NumTurns                int     `json:"num_turns"`
-	SkillsCreated           int     `json:"skills_created"`
-	SkillsUpdated           int     `json:"skills_updated"`
-	SessionsProcessed       int     `json:"sessions_processed"`
-	EventsProcessed         int     `json:"events_processed"`
-	DeterministicPatterns   int     `json:"deterministic_patterns"`
-	LLMPatterns             int     `json:"llm_patterns"`
+	SessionID             string  `json:"session_id"`
+	InputTokens           int     `json:"input_tokens"`
+	OutputTokens          int     `json:"output_tokens"`
+	CacheCreationTokens   int     `json:"cache_creation_input_tokens"`
+	CacheReadTokens       int     `json:"cache_read_input_tokens"`
+	TotalCostUSD          float64 `json:"total_cost_usd"`
+	DurationMs            int64   `json:"duration_ms"`
+	NumTurns              int     `json:"num_turns"`
+	SkillsCreated         int     `json:"skills_created"`
+	SkillsUpdated         int     `json:"skills_updated"`
+	SessionsProcessed     int     `json:"sessions_processed"`
+	EventsProcessed       int     `json:"events_processed"`
+	DeterministicPatterns int     `json:"deterministic_patterns"`
+	LLMPatterns           int     `json:"llm_patterns"`
 }
 
 // SkillExecutionData holds metrics for a single skill execution.
@@ -101,6 +102,22 @@ func AppendSkillExecution(filePath string, data SkillExecutionData) error {
 	})
 }
 
+// RecoveryEvent counts local trace evidence separately from skill calls.
+// None of these events establishes completion of the underlying task.
+type RecoveryEvent string
+
+const (
+	Receipt   RecoveryEvent = "receipt"
+	Learned   RecoveryEvent = "learned"
+	Matched   RecoveryEvent = "matched"
+	Suspended RecoveryEvent = "suspended"
+)
+
+func AppendRecovery(filePath string, event RecoveryEvent) {
+	raw, _ := json.Marshal(event)
+	_ = AppendRecord(filePath, Record{Type: RecordRecovery, Timestamp: time.Now().UTC(), Data: raw})
+}
+
 // ReadAllRecords reads all records from the stats JSONL file.
 // Malformed lines are silently skipped.
 func ReadAllRecords(filePath string) ([]Record, error) {
@@ -131,6 +148,10 @@ func ReadAllRecords(filePath string) ([]Record, error) {
 
 // Aggregated holds aggregated stats for display.
 type Aggregated struct {
+	RecoveryReceipts    int     `json:"recovery_receipts"`
+	RecoveryLearned     int     `json:"recovery_learned"`
+	RecoveryMatched     int     `json:"recovery_trace_matches"`
+	RecoverySuspended   int     `json:"recovery_suspended"`
 	CompileSessions     int     `json:"compile_sessions"`
 	CompileInputTokens  int     `json:"compile_input_tokens"`
 	CompileOutputTokens int     `json:"compile_output_tokens"`
@@ -148,6 +169,21 @@ func Aggregate(records []Record) Aggregated {
 	var agg Aggregated
 	for _, rec := range records {
 		switch rec.Type {
+		case RecordRecovery:
+			var event RecoveryEvent
+			if json.Unmarshal(rec.Data, &event) != nil {
+				continue
+			}
+			switch event {
+			case Receipt:
+				agg.RecoveryReceipts++
+			case Learned:
+				agg.RecoveryLearned++
+			case Matched:
+				agg.RecoveryMatched++
+			case Suspended:
+				agg.RecoverySuspended++
+			}
 		case RecordCompileSession:
 			var d CompileSessionData
 			if json.Unmarshal(rec.Data, &d) == nil {
@@ -251,6 +287,14 @@ func PrintStats(statsPath string, nextInfo *NextCompileInfo, asJSON bool) error 
 		fmt.Printf("    Target failures: %d\n", agg.SkillTargetFailures)
 	}
 	fmt.Println()
+	if agg.RecoveryReceipts+agg.RecoveryLearned+agg.RecoveryMatched+agg.RecoverySuspended > 0 {
+		fmt.Println("Read recovery")
+		fmt.Printf("  Failure receipts:  %d\n", agg.RecoveryReceipts)
+		fmt.Printf("  Policies learned:  %d\n", agg.RecoveryLearned)
+		fmt.Printf("  Trace matches:     %d\n", agg.RecoveryMatched)
+		fmt.Printf("  Suspensions:       %d\n", agg.RecoverySuspended)
+		fmt.Println()
+	}
 	fmt.Println("Token Savings")
 	fmt.Printf("  Est. tokens saved: %d\n", agg.EstTokensSaved)
 	fmt.Printf("  Tokens spent:      %d\n", totalSpent)

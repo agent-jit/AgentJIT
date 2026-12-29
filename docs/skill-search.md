@@ -1,6 +1,6 @@
 # Improve a generated skill
 
-If you have repeated a workflow in Claude Code, start with `aj compile` and `aj skills list`. Both manual and daemon compilation make a single pass. The deterministic compiler handles familiar command sequences locally. If needed, Claude Code handles the rest in one invocation. Review the generated skills before use. Neither path runs a project evaluator by default.
+If you have repeated a workflow in Claude Code, start with `aj compile` and `aj skills list`. Both manual and daemon compilation make a single pass. The deterministic compiler handles familiar command sequences locally. If needed, Claude Code handles the rest in one invocation. Review the generated skills before use. Eligible Bash workflows can [learn a bounded read retry from history](trace-recovery.md). A project-defined evaluator still requires an explicit plan.
 
 ## Try it without an account
 

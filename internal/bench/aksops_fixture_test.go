@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -67,6 +68,24 @@ func TestAKSOpsVerifier(t *testing.T) {
 	}
 	if !ok {
 		t.Error("verifier failed after the runbook ran; expected pass")
+	}
+	log := filepath.Join(task.RepoDir, "ops.log")
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	for name, bad := range map[string][]string{
+		"duplicate write": {lines[0], lines[1], lines[1], lines[2], lines[3]},
+		"wrong order":     {lines[0], lines[2], lines[1], lines[3]},
+		"wrong replicas":  {lines[0], lines[1] + "0", lines[2], lines[3]},
+	} {
+		if err := os.WriteFile(log, []byte(strings.Join(bad, "\n")+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := (CommandVerifier{}).Verify(context.Background(), task); err != nil || ok {
+			t.Errorf("%s: passed=%v err=%v", name, ok, err)
+		}
 	}
 }
 

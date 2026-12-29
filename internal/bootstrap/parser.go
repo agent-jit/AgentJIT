@@ -36,6 +36,7 @@ type toolUseBlock struct {
 type toolResultBlock struct {
 	Type      string      `json:"type"`
 	ToolUseID string      `json:"tool_use_id"`
+	IsError   bool        `json:"is_error"`
 	Content   interface{} `json:"content"`
 }
 
@@ -103,8 +104,8 @@ func ParseTranscript(path string, maxResponseBytes int) ([]ingest.Event, error) 
 			}
 		}
 
-		// Progress messages contain tool_result blocks
-		if line.Type == "progress" && msg.Role == "user" {
+		// Tool results can be wrapped in progress or user messages.
+		if (line.Type == "progress" || line.Type == "user") && msg.Role == "user" {
 			var blocks []json.RawMessage
 			if err := json.Unmarshal(msg.Content, &blocks); err != nil {
 				continue
@@ -122,6 +123,12 @@ func ParseTranscript(path string, maxResponseBytes int) ([]ingest.Event, error) 
 				idx, ok := pendingTools[tr.ToolUseID]
 				if !ok {
 					continue
+				}
+
+				if tr.IsError {
+					events[idx].EventType = "post_tool_use_failure"
+				} else {
+					events[idx].RecordOutput(tr.Content)
 				}
 
 				// Attach truncated response

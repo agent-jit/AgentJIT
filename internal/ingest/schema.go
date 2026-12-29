@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/agent-jit/agentjit/internal/recovery"
 )
 
 // Event is the normalized AgentJIT event schema.
@@ -16,6 +18,7 @@ type Event struct {
 	Source              string                 `json:"source,omitempty"`
 	ToolName            string                 `json:"tool_name,omitempty"`
 	ToolInput           map[string]interface{} `json:"tool_input,omitempty"`
+	StdoutDigest        string                 `json:"stdout_digest,omitempty"`
 	ToolResponseSummary string                 `json:"tool_response_summary,omitempty"`
 	ExitCode            *int                   `json:"exit_code,omitempty"`
 	WorkingDirectory    string                 `json:"working_directory"`
@@ -40,6 +43,7 @@ type hookPayload struct {
 	ToolName          string                 `json:"tool_name"`
 	ToolInput         map[string]interface{} `json:"tool_input"`
 	ToolResponse      interface{}            `json:"tool_response"`
+	ExitCode          *int                   `json:"exit_code"`
 	ToolUseID         string                 `json:"tool_use_id"`
 	Error             string                 `json:"error"`
 	Source            string                 `json:"source"`
@@ -78,11 +82,14 @@ func NormalizeEvent(raw []byte, maxResponseBytes int) (Event, error) {
 		ToolInput:         payload.ToolInput,
 		WorkingDirectory:  payload.CWD,
 		Error:             payload.Error,
+		ExitCode:          payload.ExitCode,
 		Source:            payload.Source,
 		Reason:            payload.Reason,
 		SessionDurationMs: payload.SessionDurationMs,
 		NumTurns:          payload.NumTurns,
 	}
+
+	event.RecordOutput(payload.ToolResponse)
 
 	// Truncate tool response
 	if payload.ToolResponse != nil {
@@ -106,4 +113,30 @@ func NormalizeEvent(raw []byte, maxResponseBytes int) (Event, error) {
 // DateKey returns the date string (YYYY-MM-DD) for partitioning logs.
 func (e Event) DateKey() string {
 	return e.Timestamp.Format("2006-01-02")
+}
+
+// RecordOutput captures evidence before the display summary is truncated.
+// Both bootstrap and hooks use the same short-output comparison.
+func (e *Event) RecordOutput(response any) {
+	if e.ToolName != "Bash" || e.EventType != "post_tool_use" {
+		return
+	}
+	stdout, _ := response.(string)
+	if body, ok := response.(map[string]any); ok {
+		stdout, _ = body["stdout"].(string)
+		if body["interrupted"] == true || body["is_error"] == true {
+			e.EventType = "post_tool_use_failure"
+			return
+		}
+		for _, field := range []string{"exit_code", "exitCode"} {
+			if value, ok := body[field].(float64); ok && (e.ExitCode == nil || value != 0) {
+				code := int(value)
+				e.ExitCode = &code
+			}
+		}
+	}
+	cmd, _ := e.ToolInput["command"].(string)
+	if recovery.IsRead(cmd) && (e.ExitCode == nil || *e.ExitCode == 0) {
+		e.StdoutDigest = recovery.Signal(stdout)
+	}
 }
