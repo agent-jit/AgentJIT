@@ -2,6 +2,8 @@
 
 **Turn repeated coding agent workflows into reusable skills.**
 
+![Turn repeated work into skills. Four command tapes merge into a single play button.](docs/assets/agentjit-poster.jpg)
+
 If you keep asking Claude Code to run the same sequence of commands, AgentJIT (`aj`) can learn the sequence from tool history and turn it into a skill with a script you can inspect. You can start with the sessions you already have.
 
 For example, imagine checking a deployment after every rollout. The namespace changes, but the commands to check rollout status and list pods stay the same. AgentJIT looks for that pattern across sessions, identifies changing arguments and can generate a Bash or PowerShell script. Check the script and its arguments before using it on a real cluster.
