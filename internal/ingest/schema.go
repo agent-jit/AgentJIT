@@ -105,6 +105,20 @@ func NormalizeEvent(raw []byte, maxResponseBytes int) (Event, error) {
 			summary = summary[:maxResponseBytes]
 		}
 		event.ToolResponseSummary = summary
+		// A successful hook can still describe a failed tool invocation.
+		if result, ok := payload.ToolResponse.(map[string]any); ok && eventType == "post_tool_use" {
+			if result["is_error"] == true || result["interrupted"] == true {
+				event.EventType = "post_tool_use_failure"
+			}
+			for _, key := range []string{"exit_code", "exitCode"} {
+				if code, ok := result[key].(float64); ok && code != 0 {
+					n := int(code)
+					event.ExitCode = &n
+					event.EventType = "post_tool_use_failure"
+					break
+				}
+			}
+		}
 	}
 
 	return event, nil

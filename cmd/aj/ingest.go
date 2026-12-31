@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 
+	"github.com/agent-jit/agentjit/internal/compile"
 	"github.com/agent-jit/agentjit/internal/config"
 	"github.com/agent-jit/agentjit/internal/ingest"
 	"github.com/spf13/cobra"
@@ -23,6 +24,11 @@ var ingestCmd = &cobra.Command{
 			cfg = config.DefaultConfig()
 		}
 
+		if adapter := os.Getenv("AJ_REPLAY"); adapter != "" {
+			return ingest.IngestWithHook(os.Stdin, paths, cfg, func(event ingest.Event) error {
+				return compile.FinishRepair(cmd.Context(), paths, event, adapter)
+			})
+		}
 		return ingest.IngestFromReader(os.Stdin, paths, cfg)
 	},
 }

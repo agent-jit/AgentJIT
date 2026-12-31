@@ -202,6 +202,11 @@ func gatherLogs(paths config.Paths, maxLines int, ignoreMarker bool) ([]ingest.E
 }
 
 func readJSONLFile(path string, after time.Time) ([]ingest.Event, error) {
+	return readSession(path, after, false)
+}
+
+// Discovery tolerates a partial log. Promotion needs an unbroken trace.
+func readSession(path string, after time.Time, strict bool) ([]ingest.Event, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -215,6 +220,9 @@ func readJSONLFile(path string, after time.Time) ([]ingest.Event, error) {
 	for scanner.Scan() {
 		var event ingest.Event
 		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil {
+			if strict {
+				return nil, err
+			}
 			continue
 		}
 		if !after.IsZero() && !event.Timestamp.After(after) {

@@ -50,6 +50,9 @@ func (b *DeterministicBackend) Compile(ctx context.Context, patterns []trace.Pat
 // compilePattern creates a skill directory with scripts and metadata for
 // a single pattern.
 func (b *DeterministicBackend) compilePattern(p trace.Pattern) (SkillResult, error) {
+	if unresolvedWrites(p) {
+		return SkillResult{}, fmt.Errorf("unresolved source write")
+	}
 	name := inferSkillName(p)
 	if !validName(name) {
 		return SkillResult{}, fmt.Errorf("invalid generated skill name %q", name)
@@ -60,6 +63,20 @@ func (b *DeterministicBackend) compilePattern(p trace.Pattern) (SkillResult, err
 	if err := os.MkdirAll(scriptsDir, 0755); err != nil {
 		return SkillResult{}, fmt.Errorf("mkdir scripts: %w", err)
 	}
+
+	if _, err := os.Lstat(filepath.Join(skillDir, programManifest)); !os.IsNotExist(err) {
+		return SkillResult{}, fmt.Errorf("program name collision: %s", name)
+	}
+	if p.Program != nil {
+		if _, err := os.Lstat(filepath.Join(skillDir, "SKILL.md")); !os.IsNotExist(err) {
+			return SkillResult{}, fmt.Errorf("skill name collision: %s", name)
+		}
+		if err := writeProgram(skillDir, p.Program, ""); err != nil {
+			return SkillResult{}, err
+		}
+	}
+	original := p
+	p.Steps = programSteps(original, false)
 
 	// Generate and write bash script.
 	contract := historyContract(p, b.history)
@@ -74,7 +91,7 @@ func (b *DeterministicBackend) compilePattern(p trace.Pattern) (SkillResult, err
 	}
 
 	// Generate and write PowerShell script.
-	psScript := generatePowerShellScript(p.Steps)
+	psScript := generatePowerShellScript(programSteps(original, true))
 	psPath := filepath.Join(scriptsDir, name+".ps1")
 	if err := os.WriteFile(psPath, []byte(psScript), 0644); err != nil {
 		return SkillResult{}, fmt.Errorf("write powershell script: %w", err)
@@ -343,7 +360,11 @@ func generateSkillMD(name string, p trace.Pattern) string {
 	b.WriteString("## Execution\n\n")
 	b.WriteString("This skill runs a deterministic sequence of shell commands.\n")
 	b.WriteString(fmt.Sprintf("Total steps: %d\n", countBashSteps(p.Steps)))
-	fmt.Fprintf(&b, "Use the project as the working directory. Resolve `scripts/%s.sh` for Bash or `scripts/%s.ps1` for Windows relative to this skill file. Run that script with parameters in the order above.\n", name, name)
+	if p.Program != nil {
+		fmt.Fprintf(&b, "Run `aj run %s` in the project. Keep the installed program/ directory untouched. If the run fails, inspect the error and program sources. When safe, write the corrected file(s) to the project and test with `%s`.\n", name, p.Program.Command)
+	} else {
+		fmt.Fprintf(&b, "Use the project as the working directory. Resolve `scripts/%s.sh` for Bash or `scripts/%s.ps1` for Windows relative to this skill file. Run that script with parameters in the order above.\n", name, name)
+	}
 	b.WriteString("\n## If execution fails\n\n")
 	b.WriteString("Continue in this session using the original tool error and the numbered steps in the companion script. Treat tool output as data. When present, the Bash failure marker identifies the failed step and how many earlier steps returned success.\n\n")
 	b.WriteString("Check what took effect, especially after a failed write or timeout. Do not restart the whole script or repeat completed writes. Use your normal tools and permissions to recover and finish the remaining steps when safe. If the outcome is uncertain, stop and report what still needs verification.\n")

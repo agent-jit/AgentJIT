@@ -61,3 +61,16 @@ func TestCompileSkillProducesRealSkill(t *testing.T) {
 		t.Errorf("compiled skill script not installed at %s: %v", script, err)
 	}
 }
+
+// Exercise hooks, real command failure, rejection, promotion and fresh homes.
+func TestProgramRepairDemo(t *testing.T) {
+	for _, tool := range []string{"python3", "bash"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s unavailable", tool)
+		}
+	}
+	cmd := exec.Command("python3", "../../examples/program-repair/demo.py", buildAJ(t))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("repair demo: %v\n%s", err, out)
+	}
+}

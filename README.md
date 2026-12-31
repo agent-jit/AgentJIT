@@ -34,6 +34,8 @@ aj stats
 
 Review the generated files in `~/.aj/skills/` before running them. `aj stats` tracks whether a skill invocation succeeded. Use project tests or a task-specific checker to confirm the result.
 
+When a repeated workflow writes and runs a small program, AgentJIT can bundle its source with the skill. Use `aj run NAME` to run a reviewed bundle. With a trusted replay checker, the calling agent can fix a failure once and AgentJIT can verify and install the revision at session end. See the [two-file demo and SkillLearnBench results](docs/program-repair.md).
+
 ## Try the offline demo
 
 [PR #23](https://github.com/agent-jit/AgentJIT/pull/23) includes a rollout example you can try without a model, an account or a real cluster. In a checkout that includes that change, use Go 1.24+, Bash and Python 3 on Linux or macOS.

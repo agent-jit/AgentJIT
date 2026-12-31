@@ -144,3 +144,13 @@ func TestEventToJSON(t *testing.T) {
 		t.Errorf("roundtrip SessionID = %q", roundtrip.SessionID)
 	}
 }
+
+func TestNormalizeFailedToolInsideSuccessHook(t *testing.T) {
+	for _, result := range []string{`{"exit_code":1}`, `{"exitCode":2}`, `{"interrupted":true}`, `{"is_error":true}`} {
+		raw := `{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":` + result + `}`
+		event, err := NormalizeEvent([]byte(raw), 1)
+		if err != nil || event.EventType != "post_tool_use_failure" {
+			t.Fatalf("failed tool became a usable repair: %s, %v", result, err)
+		}
+	}
+}
