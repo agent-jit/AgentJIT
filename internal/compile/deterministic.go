@@ -10,12 +10,15 @@ import (
 	"time"
 
 	"github.com/agent-jit/agentjit/internal/config"
+	"github.com/agent-jit/agentjit/internal/ingest"
+	"github.com/agent-jit/agentjit/internal/recovery"
 	"github.com/agent-jit/agentjit/internal/trace"
 )
 
 // DeterministicBackend compiles parameterized patterns into deterministic
 // shell scripts (bash + PowerShell) rather than relying on an LLM.
 type DeterministicBackend struct {
+	history   []ingest.Event
 	skillsDir string
 	platform  string
 }
@@ -59,7 +62,12 @@ func (b *DeterministicBackend) compilePattern(p trace.Pattern) (SkillResult, err
 	}
 
 	// Generate and write bash script.
-	bashScript := generateBashScript(p.Steps)
+	contract := historyContract(p, b.history)
+	firstRead := 0
+	if contract != nil {
+		firstRead = contract.FirstRead
+	}
+	bashScript := bashScriptWithReads(p.Steps, firstRead)
 	bashPath := filepath.Join(scriptsDir, name+".sh")
 	if err := os.WriteFile(bashPath, []byte(bashScript), 0755); err != nil {
 		return SkillResult{}, fmt.Errorf("write bash script: %w", err)
@@ -74,6 +82,9 @@ func (b *DeterministicBackend) compilePattern(p trace.Pattern) (SkillResult, err
 
 	// Generate and write SKILL.md.
 	skillMD := generateSkillMD(name, p)
+	if contract != nil {
+		skillMD += "\nRun Bash with the absolute path to this script. AgentJIT can learn one retry for a failed read. When safe, run the remaining reads as separate Bash calls in order, starting with the failed read. Check the result independently. Never repeat a write to teach a recovery.\n"
+	}
 	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(skillMD), 0644); err != nil {
 		return SkillResult{}, fmt.Errorf("write SKILL.md: %w", err)
 	}
@@ -87,6 +98,10 @@ func (b *DeterministicBackend) compilePattern(p trace.Pattern) (SkillResult, err
 		"session_count": len(p.SessionIDs),
 		"step_count":    len(p.Steps),
 		"roi":           roi,
+	}
+	if contract != nil {
+		contract.Script = recovery.Digest(bashScript)
+		meta["recovery"] = contract
 	}
 	metaBytes, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
@@ -105,7 +120,9 @@ func (b *DeterministicBackend) compilePattern(p trace.Pattern) (SkillResult, err
 
 // generateBashScript produces a bash script from the pattern steps.
 // Non-Bash steps are skipped.
-func generateBashScript(steps []trace.PatternStep) string {
+func generateBashScript(steps []trace.PatternStep) string { return bashScriptWithReads(steps, 0) }
+
+func bashScriptWithReads(steps []trace.PatternStep, firstRead int) string {
 	params := collectParams(steps)
 	var b strings.Builder
 
@@ -141,9 +158,15 @@ __aj_on_exit() {
   if (( $1 != 0 && __aj_step > 0 )); then
     printf '\n[AgentJIT] failed_step=%d total=%d completed=%d exit=%d\n' "$__aj_step" "$2" "$((__aj_step-1))" "$1" >&2 || :
   fi
-}
 `)
+		if firstRead > 0 {
+			b.WriteString("  if [[ -n $__aj_tmp ]]; then rm -f -- \"$__aj_tmp/out\" \"$__aj_tmp/err\" \"$__aj_tmp/retry\"; rmdir -- \"$__aj_tmp\" || :; fi\n")
+		}
+		b.WriteString("}\n")
 		fmt.Fprintf(&b, "trap '__aj_on_exit \"$?\" %d' EXIT\n\n", total)
+	}
+	if firstRead > 0 {
+		b.WriteString(guardedRead)
 	}
 	stepNum := 0
 	for _, s := range steps {
@@ -152,6 +175,9 @@ __aj_on_exit() {
 		}
 		stepNum++
 		fmt.Fprintf(&b, "# Step %d\n__aj_step=%d\n", stepNum, stepNum)
+		if firstRead > 0 && stepNum >= firstRead {
+			b.WriteString("__aj_read ")
+		}
 		b.WriteString(s.Template + "\n\n")
 	}
 

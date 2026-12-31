@@ -49,7 +49,9 @@ The demo compiles four simulated sessions into a Bash script. Watch the original
 
 The first question is whether the skill does the right work on a new input. A command can exit successfully after editing the wrong file. A rollout script that restarts after a read error can accidentally repeat a write.
 
-Ordinary `aj compile` needs no task file or evaluation command. The [experimental implementation](https://github.com/agent-jit/AgentJIT/pull/23) adds `aj compile --search plan.json` for teams with independent checks. It compares revisions of a single skill and reports the result. Add `--apply` to install the winner of a new run. Only use a trusted plan because its commands run with your permissions.
+For some fixed Bash workflows, ordinary `aj compile` infers read checks from successful history. When a read fails, the current agent gets the error. If it safely finishes the remaining reads in order, AgentJIT can learn to retry that exact read once on the same failure in a later session. It never repeats a write as part of recovery. This needs no custom evaluator or second agent. See [supported commands, limits and offline results](docs/trace-recovery.md).
+
+Teams with independent checks can use [`aj compile --search plan.json`](docs/skill-search.md). It compares revisions of a single skill and reports the result. Add `--apply` to install the winner of a new run. Only use a trusted plan because its commands run with your permissions.
 
 The [design notes](docs/verified-programs.md) explain how the same engine can compare larger programs.
 

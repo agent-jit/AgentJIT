@@ -77,3 +77,20 @@ func TestParseTranscriptNonExistent(t *testing.T) {
 		t.Error("expected error for nonexistent file")
 	}
 }
+
+func TestRecoveryEvidenceFromTranscript(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "transcript.jsonl")
+	input := `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"ok","name":"Bash","input":{"command":"gh run list"}},{"type":"tool_use","id":"fail","name":"Bash","input":{"command":"gh run list"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"ok","content":"expected"},{"type":"tool_result","tool_use_id":"fail","is_error":true,"content":"error"}]}}
+`
+	if err := os.WriteFile(path, []byte(input), 0600); err != nil {
+		t.Fatal(err)
+	}
+	events, err := ParseTranscript(path, 3)
+	if err != nil || len(events) != 2 {
+		t.Fatalf("parse: %v %v", events, err)
+	}
+	if events[0].StdoutDigest == "" || events[0].ToolResponseSummary != "exp" || events[1].StdoutDigest != "" || events[1].EventType != "post_tool_use_failure" {
+		t.Fatalf("unexpected evidence: %+v", events)
+	}
+}

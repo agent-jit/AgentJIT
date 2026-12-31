@@ -1,5 +1,7 @@
 # Benchmark accounting and isolation
 
+For a local comparison of repeated failures before and after an agent correction, see [read recovery experiments](../docs/trace-recovery.md#reproduce-the-offline-comparison). These tests run independently of the model-backed benchmark.
+
 Each arm snapshots `repo_dir` (the current directory if omitted). Its setup
 runs once on the snapshot; each rollout then receives a fresh copy. The agent
 and verifier use that same copy, which is removed afterwards. Original task
