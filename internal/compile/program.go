@@ -91,6 +91,7 @@ func succeeded(e ingest.Event) bool {
 // to match. Ambiguous or partial traces cannot become shell-only programs.
 func reconstruct(events []ingest.Event, steps []trace.PatternStep) (*trace.Program, bool) {
 	p := &trace.Program{Sources: map[string]string{}}
+	outputs := 0
 	i := 0
 	for _, e := range events {
 		if e.EventType == "post_tool_use_failure" {
@@ -116,6 +117,14 @@ func reconstruct(events []ingest.Event, steps []trace.PatternStep) (*trace.Progr
 				p.Command = cmd
 			} else if !guardCommand.MatchString(cmd) || !filepath.IsLocal(strings.Fields(cmd)[2]) {
 				return nil, false
+			}
+			if output, ok := strings.CutPrefix(cmd, "test -s "); ok && p.Command != "" {
+				outputs++
+				if outputs == 1 {
+					p.Output = output
+				} else {
+					p.Output = ""
+				}
 			}
 			i++
 		default:
@@ -180,13 +189,14 @@ type manifestProgram struct {
 	Version int               `json:"version"`
 	Command string            `json:"command"`
 	Files   map[string]string `json:"files"`
+	Output  string            `json:"output,omitempty"`
 	Parent  string            `json:"parent,omitempty"`
 }
 
 func hashBytes(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
 func writeProgram(dir string, p *trace.Program, parent string) error {
-	m := manifestProgram{Version: 1, Command: p.Command, Files: map[string]string{}, Parent: parent}
+	m := manifestProgram{Version: 1, Command: p.Command, Files: map[string]string{}, Parent: parent, Output: p.Output}
 	for path, src := range p.Sources {
 		if !sourcePath.MatchString(path) || !filepath.IsLocal(path) {
 			return fmt.Errorf("invalid program path %q", path)
@@ -220,7 +230,7 @@ func readProgram(dir string) (*trace.Program, error) {
 	if m.Version != 1 || command == nil || m.Files[command[2]] == "" {
 		return nil, fmt.Errorf("invalid program manifest")
 	}
-	p := &trace.Program{Command: m.Command, Sources: map[string]string{}}
+	p := &trace.Program{Command: m.Command, Output: m.Output, Sources: map[string]string{}}
 	for path, hash := range m.Files {
 		if !sourcePath.MatchString(path) || !filepath.IsLocal(path) {
 			return nil, fmt.Errorf("invalid program path")

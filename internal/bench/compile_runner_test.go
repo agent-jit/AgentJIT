@@ -74,3 +74,15 @@ func TestProgramRepairDemo(t *testing.T) {
 		t.Fatalf("repair demo: %v\n%s", err, out)
 	}
 }
+
+func TestShadowEvaluatorDemo(t *testing.T) {
+	for _, tool := range []string{"python3", "bash"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s unavailable", tool)
+		}
+	}
+	cmd := exec.Command("python3", "../../examples/shadow/demo.py", buildAJ(t))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("shadow evaluator demo: %v\n%s", err, out)
+	}
+}

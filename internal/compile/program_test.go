@@ -46,8 +46,8 @@ func TestBundleRequiresConsistentHistory(t *testing.T) {
 	if err := writeProgram(dir, got[0].Program, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readProgram(dir); err != nil {
-		t.Fatal(err)
+	if loaded, err := readProgram(dir); err != nil || loaded.Output != "out" {
+		t.Fatalf("expected inferred output to survive export, got %v, %v", loaded, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "program/work.py"), []byte("modified"), 0600); err != nil {
 		t.Fatal(err)

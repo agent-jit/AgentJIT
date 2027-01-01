@@ -119,6 +119,11 @@ func RunProgram(ctx context.Context, paths config.Paths, name, adapter string) e
 	cmd := exec.CommandContext(ctx, "bash", "--", filepath.Join(dir, "scripts", name+".sh"))
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	runErr := runProcess(cmd)
+	// Observe after the authoritative result, never feed a shadow verdict
+	// into the failure marker, repair search or installation decision.
+	if cmd.ProcessState != nil {
+		defer observeShadow(ctx, paths, name, base, cwd, os.Getenv("AJ_SHADOW_RUNNER"), cmd.ProcessState.ExitCode())
+	}
 	if adapter == "" || ctx.Err() != nil || cmd.ProcessState == nil {
 		return runErr
 	}
