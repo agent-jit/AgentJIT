@@ -29,13 +29,16 @@ type Result struct {
 }
 
 type Report struct {
-	Timestamp time.Time `json:"timestamp"`
-	Skill     string    `json:"skill_digest"`
-	Exit      int       `json:"exit"`
-	A         Result    `json:"exit_only"`
-	B         Result    `json:"inferred"`
-	C         Result    `json:"generated"`
-	D         Result    `json:"challenged"`
+	Independent *Result   `json:"independent,omitempty"`
+	Calibrated  *Result   `json:"calibrated,omitempty"`
+	Quality     string    `json:"quality,omitempty"`
+	Timestamp   time.Time `json:"timestamp"`
+	Skill       string    `json:"skill_digest"`
+	Exit        int       `json:"exit"`
+	A           Result    `json:"exit_only"`
+	B           Result    `json:"inferred"`
+	C           Result    `json:"generated"`
+	D           Result    `json:"challenged"`
 }
 
 type request struct {
@@ -91,13 +94,27 @@ func (p Profile) Check(ctx context.Context, runner, dir string, exit int, call I
 	}
 	r.C = p.semantic(ctx, runner, dir, p.Initial, r.B, call)
 	r.D = p.semantic(ctx, runner, dir, p.Revised, r.B, call)
+	if p.Independent != "" {
+		p.compare(ctx, runner, dir, call, &r)
+	}
 	return r
+}
+
+func redacted(result *Result) *Result {
+	if result == nil {
+		return nil
+	}
+	clean := *result
+	clean.Reason = ""
+	return &clean
 }
 
 // Record persists only labels, timing and identities. Adapter diagnostics
 // can contain sensitive data and are for explicit check output only.
 func (r Report) Record(root string) error {
 	r.A.Reason, r.B.Reason, r.C.Reason, r.D.Reason = "", "", "", ""
+	r.Independent = redacted(r.Independent)
+	r.Calibrated = redacted(r.Calibrated)
 	data, err := json.Marshal(r)
 	if err != nil {
 		return err

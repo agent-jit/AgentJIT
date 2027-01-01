@@ -160,7 +160,7 @@ func TestShadowVerdicts(t *testing.T) {
 	if got := p.Check(ctx, "relative", dirs[0], 0, nil); got.D.Label != Unknown || got.C.Label != Unknown {
 		t.Fatal(got)
 	}
-	for _, data := range []string{`{}`, `{"verdict":"yes"}`, `{"verdict":"pass","extra":0}`, `{"verdict":"pass"}{}`, "invalid"} {
+	for _, data := range []string{`{}`, `{"verdict":"yes"}`, `{"verdict":"pass","extra":0}`, `{"verdict":"pass"}{}`, "invalid", `20% complete {"verdict":"pass"}`} {
 		run := func(_ context.Context, _ string, _ []byte) ([]byte, error) { return []byte(data), nil }
 		if got := p.Check(ctx, runner, dirs[0], 0, run); got.D.Label != Unknown || got.C.Label != Unknown {
 			t.Fatal(got)

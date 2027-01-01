@@ -38,6 +38,7 @@ func init() {
 	f := build.Flags()
 	f.StringArrayVar(&opt.Examples, "example", nil, "Successful case directory with output and optional request.md (repeat at least three times)")
 	f.StringVar(&opt.Output, "output", "", "Relative artifact path (defaults to the single recorded test -s output)")
+	f.BoolVar(&opt.Independent, "independent", false, "Add a separate input-based check without prior code or feedback")
 	f.BoolVar(&opt.PromptOnly, "prompt", false, "Print the generator prompt without saving a profile")
 	f.BoolVar(&source, "stdin", false, "Read the current agent's evaluator source from stdin")
 	f.StringVar(&opt.Generator, "generator", "", "Trusted absolute executable reading the prompt and returning source")
@@ -66,6 +67,21 @@ func init() {
 		},
 	}
 	check.Flags().IntVar(&exit, "exit-code", 0, "Exit status of the original program")
-	group.AddCommand(build, check)
+	calibrate := &cobra.Command{
+		Use: "calibrate NAME CASES.json", Short: "Measure independent checks on externally labeled groups for shadow comparison",
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			paths, err := config.DefaultPaths()
+			if err != nil {
+				return err
+			}
+			q, err := compile.CalibrateEvaluator(cmd.Context(), paths, args[0], args[1])
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(q)
+		},
+	}
+	group.AddCommand(build, check, calibrate)
 	rootCmd.AddCommand(group)
 }
