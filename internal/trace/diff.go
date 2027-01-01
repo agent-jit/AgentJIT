@@ -27,6 +27,7 @@ type PatternStep struct {
 type Program struct {
 	Command string
 	Sources map[string]string
+	Output  string
 }
 
 // Pattern is a fully parameterized hot path ready for compilation.
