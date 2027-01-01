@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the CLI offline. Use two fixed generator responses and a real counterexample."""
+"""Exercise the CLI offline with fixed generator responses and real counterexamples."""
 import hashlib
 import json
 import os
@@ -20,6 +20,11 @@ REVISED = """import json
 x = int(open("input").read())
 value = json.load(open("out.json"))
 print(json.dumps({"verdict": "pass" if value == x * 2 else "fail", "reason": "private diagnostic"}))"""
+
+
+# This evaluator shares the solver's sign bug. The alternate uses the inverse operation.
+MIRROR = REVISED.replace("x * 2", "abs(x) * 2")
+INVERSE = REVISED.replace("value == x * 2", "value - x == x")
 
 
 def evaluate(request, directory):
@@ -64,10 +69,10 @@ def demo(aj, root):
         shutil.copyfile(__file__, root / role)
         (root / role).chmod(0o700)
 
-    def call(*args, event=None, fail=False):
+    def call(*args, event=None, source="", fail=False):
         result = subprocess.run(
             [aj, *args], cwd=work, env=env, text=True, capture_output=True,
-            input=json.dumps(event) if event else "", timeout=30,
+            input=json.dumps(event) if event else source, timeout=30,
         )
         assert (result.returncode != 0) == fail, result.stdout + result.stderr
         return result.stdout
@@ -128,10 +133,43 @@ def demo(aj, root):
     assert labels == ["pass", "pass", "pass", "fail"]
     assert "private diagnostic" not in log.read_text()
     assert not (aj_home / "repairs").exists()
+    # Attach a checker without showing it the faulty implementation.
+    build_stdin = ["evaluator", "build", skill.name, *examples, "--stdin"]
+    call(*build_stdin, source=MIRROR)
+    call(*build_stdin, "--independent", source=INVERSE)
+    env["AJ_REVIEWED_SHA256"] = " ".join(
+        hashlib.sha256(x.encode()).hexdigest() for x in (MIRROR, INVERSE)
+    )
+    before = json.loads(call("evaluator", "check", skill.name))
+    assert before["generated"]["verdict"] == "pass"
+    assert before["independent"]["verdict"] == "fail"
+    assert before["calibrated"]["verdict"] == "unknown"
+    groups = []
+    for x in [-1, -2, -3]:
+        group = {}
+        for label, value in [("valid", x + x), ("invalid", abs(x + x))]:
+            case = root / f"{label}{x}"
+            case.mkdir()
+            (case / "input").write_text(str(x))
+            (case / "out.json").write_text(str(value))
+            group[label] = [case.name]
+        groups.append(group)
+    manifest = root / "cases.json"
+    manifest.write_text(json.dumps({"inputs": ["input"], "groups": groups}))
+    stats = json.loads(call("evaluator", "calibrate", skill.name, manifest))
+    assert stats["corrected_miss_groups"] == stats["corrected_alarm_groups"] == 3
+    assert stats["status"] == "shadow"
+    call("run", skill.name)
+    observed = json.loads(log.read_text().splitlines()[-1])
+    assert observed["generated"]["verdict"] == "pass"
+    assert observed["calibrated"]["verdict"] == "fail"
+    assert "private diagnostic" not in log.read_text()
+    assert not (aj_home / "repairs").exists()
+    print("Inverse check caught the shared sign error. The program still exited zero.")
     (work / "input").unlink()
     call("run", skill.name, fail=True)
     lines = log.read_text().splitlines()
-    assert len(lines) == 4 and json.loads(lines[-1])["exit"] != 0
+    assert len(lines) == 5 and json.loads(lines[-1])["exit"] != 0
     with (skill / "SKILL.md").open("a") as doc:
         doc.write("\n")
     call("evaluator", "check", skill.name, fail=True)

@@ -36,7 +36,7 @@ Review the generated files in `~/.aj/skills/` before running them. `aj stats` tr
 
 When a repeated workflow writes and runs a small program, AgentJIT can bundle its source with the skill. Use `aj run NAME` to run a reviewed bundle. With a trusted replay checker, the calling agent can fix a failure once and AgentJIT can verify and install the revision at session end. See the [two-file demo and SkillLearnBench results](docs/program-repair.md).
 
-For a bundled skill, you can also [generate a shadow evaluator](docs/shadow-evaluator.md) from three example outputs and their requests. Compare exit status and inferred rules with checks written by a coding agent, then challenge the checks once. Shadow results never trigger repairs or installation.
+For a bundled skill, you can also [generate a shadow evaluator](docs/shadow-evaluator.md) from three example outputs and their requests. Compare exit status and inferred rules with checks written by a coding agent, then challenge the checks once. An optional [independent check and calibration](docs/shadow-evaluator.md#add-an-independent-check) can catch errors shared by the program and the original checker. Shadow results never trigger repairs or installation.
 
 ## Try the offline demo
 
@@ -219,7 +219,8 @@ aj config reset
 | `aj daemon status` | Show PID, uptime, event count |
 | `aj compile` | Manually trigger compilation |
 | `aj evaluator build NAME` | Infer output rules and optionally generate a shadow evaluator |
-| `aj evaluator check NAME` | Compare the four checks on an existing result |
+| `aj evaluator check NAME` | Compare shadow checks on an existing result |
+| `aj evaluator calibrate NAME CASES.json` | Measure an independent checker on labeled input groups |
 | `aj trace` | Interactive TUI for exploring trace graph and hot paths |
 | `aj bootstrap` | Import historical Claude Code transcripts |
 | `aj config get [KEY]` | Read config values |
